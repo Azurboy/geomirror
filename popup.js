@@ -32,6 +32,11 @@ function render({ state, override, settings }) {
   }
 
   $('ip').textContent = st.ip || '—';
+  $('ipFamily').textContent = st.ipFamily ? st.ipFamily.toUpperCase() : '—';
+  const observations = st.ipFamilyObservations || [];
+  const observed = (family) => observations.find((entry) => entry.family === family);
+  $('observedIpv4').textContent = (observed('ipv4') || {}).ip || 'unavailable';
+  $('observedIpv6').textContent = (observed('ipv6') || {}).ip || 'unavailable';
   $('ipLoc').textContent = [st.ipCity, st.ipRegion, st.ipCountry].filter(Boolean).join(', ') || '—';
   $('isp').textContent = st.isp ? st.isp : '';
 
@@ -58,6 +63,7 @@ function render({ state, override, settings }) {
   if (settings) {
     $('accuracyM').value = settings.accuracyM;
     $('refreshMinutes').value = settings.refreshMinutes;
+    $('exitIpFamily').value = settings.exitIpFamily || 'auto';
     $('ipToken').value = settings.ipToken || '';
   }
 }
@@ -86,6 +92,7 @@ bind('langEnabled', 'langEnabled');
 bind('fontEnabled', 'fontEnabled');
 bind('accuracyM', 'accuracyM', (v) => Math.max(5, Math.min(500, +v || 30)));
 bind('refreshMinutes', 'refreshMinutes', (v) => Math.max(30, Math.min(10080, +v || 360)));
+bind('exitIpFamily', 'exitIpFamily');
 bind('ipToken', 'ipToken', (v) => (v || '').trim());
 
 $('refresh').addEventListener('click', async () => {

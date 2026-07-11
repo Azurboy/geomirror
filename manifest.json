@@ -10,6 +10,8 @@
     "https://ipwho.is/*",
     "https://ipapi.co/*",
     "https://ipinfo.io/*",
+    "https://api.ipify.org/*",
+    "https://api6.ipify.org/*",
     "https://overpass-api.de/*",
     "https://overpass.kumi.systems/*",
     "https://maps.mail.ru/osm/tools/overpass/*",

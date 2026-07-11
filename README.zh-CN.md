@@ -224,6 +224,7 @@ navigator.geolocation.getCurrentPosition(console.log, console.error)
 - **Regional font mask**：非中文出口画像下遮蔽常见中文系统/厂商字体探测。
 - **Accuracy (m)**：上报给页面的定位精度，默认 30 米。
 - **Refresh (min)**：重新检测出口 IP 的间隔。
+- **Exit IP family**：`Auto` 保留 provider 自动检测；选择 IPv4 或 IPv6 时，扩展只使用该地址族探测到的出口，不会静默回退到另一种地址族。弹窗会同时展示当前网络路径分别观测到的 IPv4 与 IPv6。
 - **ipinfo.io token（可选）**：有 token 时可提升 fallback 稳定性。
 
 ## 权限说明
@@ -234,7 +235,7 @@ navigator.geolocation.getCurrentPosition(console.log, console.error)
 | `alarms` | 定时刷新出口 IP。 |
 | `declarativeNetRequest` | 设置 outgoing `Accept-Language` 请求头，不读取页面流量。 |
 | `<all_urls>` 内容脚本 | 在普通网页脚本运行前 patch 浏览器 API。 |
-| `host_permissions` | 请求 manifest 中列出的 IP / 地理位置 / Overpass / 反地理编码 provider。 |
+| `host_permissions` | 请求 manifest 中列出的 IP / 地理位置 / Overpass / 反地理编码 provider；其中 `api.ipify.org` 与 `api6.ipify.org` 分别探测 IPv4 和 IPv6 出口。 |
 
 ## 如果你不想安装这个扩展
 
@@ -271,6 +272,7 @@ navigator.geolocation.getCurrentPosition(console.log, console.error)
 
 - GeoMirror 提升的是信号一致性，不是完整反指纹系统。
 - IP 地理位置本身是近似值。
+- 双栈网络可能让不同目标网站走不同的 IPv4/IPv6 路径；自动模式无法证明哪一个地址族代表所有网站。出现两个出口时，请在弹窗中选择目标网站实际使用的地址族。
 - 语言推断是启发式的，因为 IP provider 不知道用户真实语言。
 - Chrome 扩展无法注入 `chrome://`、Chrome 商店等特权页面。
 - 当前实现不能改变 Claude Code 或其他本地进程读取的系统时区和网络环境；CLI 支持正在规划中。

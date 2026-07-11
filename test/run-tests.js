@@ -133,6 +133,20 @@ test('the first provider is location-only and later providers can supply timezon
   );
 });
 
+test('IP family helpers distinguish IPv4, IPv6, and invalid values', () => {
+  eq(IPLoc.ipFamily('203.0.113.4'), 'ipv4');
+  eq(IPLoc.ipFamily('2001:db8:85a3::8a2e:370:7334'), 'ipv6');
+  eq(IPLoc.ipFamily('not-an-ip'), null);
+  eq(IPLoc.ipFamily('not:an:ipv6'), null);
+  eq(IPLoc.normalizeIPFamily('IPv6'), 'ipv6');
+  eq(IPLoc.normalizeIPFamily('unknown'), 'auto');
+  eq(IPLoc.IP_FAMILY_PROBES.map((probe) => probe.family), ['ipv4', 'ipv6']);
+  eq(IPLoc.selectFamilyProfile([
+    { family: 'ipv4', ip: '203.0.113.4' },
+    { family: 'ipv6', ip: '2001:db8::4' },
+  ], 'ipv6'), { family: 'ipv6', ip: '2001:db8::4' });
+});
+
 test('font mask recognizes system and Chinese vendor fonts', () => {
   assert(Fonts.containsBlockedFont("72px 'PingFang SC', sans-serif"));
   assert(Fonts.containsBlockedFont('16px MiSans'));
@@ -160,6 +174,8 @@ test('manifest includes helpers before MAIN-world injector', () => {
   assert(mainScript, 'MAIN world content script is missing');
   eq(mainScript.js, ['lib/timezone.js', 'lib/font-mask.js', 'content-inject.js']);
   assert(manifest.permissions.includes('declarativeNetRequest'), 'DNR permission is required for Accept-Language');
+  assert(manifest.host_permissions.includes('https://api.ipify.org/*'), 'IPv4 probe host permission is required');
+  assert(manifest.host_permissions.includes('https://api6.ipify.org/*'), 'IPv6 probe host permission is required');
 });
 
 if (process.exitCode) {

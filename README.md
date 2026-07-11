@@ -175,6 +175,7 @@ Useful public checks:
 - **Regional font mask** — mask common Chinese system/vendor font probes for non-Chinese exit profiles.
 - **Reported accuracy (m)** — reported GPS accuracy, default 30 m.
 - **Auto-refresh interval (minutes)** — how often GeoMirror re-detects the exit IP.
+- **Exit IP family** — `Auto` keeps provider-driven detection; selecting IPv4 or IPv6 uses only that family's detected exit and never silently falls back to the other family. The popup shows both observed exits.
 - **ipinfo.io token (optional)** — improves fallback reliability if you have a token.
 
 ## Why each permission
@@ -185,7 +186,7 @@ Useful public checks:
 | `alarms` | Schedule periodic exit-IP refresh. |
 | `declarativeNetRequest` | Set the outgoing `Accept-Language` header without reading page traffic. |
 | `<all_urls>` content script | Patch browser APIs on normal web pages before page scripts run. |
-| `host_permissions` | Call the explicitly listed IP/geolocation/Overpass/reverse-geocode providers. |
+| `host_permissions` | Call the explicitly listed IP/geolocation/Overpass/reverse-geocode providers; `api.ipify.org` and `api6.ipify.org` probe IPv4 and IPv6 exits separately. |
 
 ## If you do not want to install this extension
 
@@ -222,6 +223,7 @@ Requirements:
 
 - GeoMirror improves consistency. It is not a complete anti-fingerprinting system.
 - IP geolocation is approximate.
+- Dual-stack networks can route different destinations through different IPv4/IPv6 exits. Auto mode cannot prove which family represents every destination; when both exits exist, select the family used by the target site in the popup.
 - Locale inference is heuristic because IP providers do not know the real user language.
 - Chrome extensions cannot inject into `chrome://`, the Chrome Web Store, or other privileged pages.
 - The current implementation cannot change the system timezone or network environment seen by Claude Code or other native processes. CLI support remains on the roadmap.

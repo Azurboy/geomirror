@@ -15,6 +15,9 @@
 
   <section class="card">
     <div class="row"><span>Exit IP</span><b id="ip">—</b></div>
+    <div class="row"><span>Selected family</span><b id="ipFamily">—</b></div>
+    <div class="row"><span>Observed IPv4</span><b id="observedIpv4">—</b></div>
+    <div class="row"><span>Observed IPv6</span><b id="observedIpv6">—</b></div>
     <div class="row"><span>IP location</span><b id="ipLoc">—</b></div>
     <div class="row"><span>ISP</span><b id="isp"></b></div>
     <div class="row"><span>Spoofed address</span><b id="addr">—</b></div>
@@ -51,6 +54,7 @@
   <section class="card">
     <div class="row"><label for="accuracyM">Accuracy (m)</label><input type="number" id="accuracyM" min="5" max="500" /></div>
     <div class="row"><label for="refreshMinutes">Refresh (min)</label><input type="number" id="refreshMinutes" min="30" max="10080" /></div>
+    <div class="row"><label for="exitIpFamily">Exit IP family</label><select id="exitIpFamily"><option value="auto">Auto</option><option value="ipv4">IPv4</option><option value="ipv6">IPv6</option></select></div>
     <div class="row"><label for="ipToken">ipinfo.io token (optional)</label><input type="text" id="ipToken" /></div>
   </section>
 

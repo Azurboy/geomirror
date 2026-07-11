@@ -36,7 +36,7 @@ header {
 }
 .row span { color: #57606a; }
 .row b { font-weight: 600; text-align: right; word-break: break-word; }
-.row input[type="number"], .row input[type="text"] {
+.row input[type="number"], .row input[type="text"], .row select {
   width: 110px; padding: 2px 6px;
   border: 1px solid #d0d7de; border-radius: 5px; font: inherit; text-align: right;
 }

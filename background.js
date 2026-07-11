@@ -1,7 +1,7 @@
 /* GeoMirror — background service worker.
  *
  * Responsibilities:
- *  - Detect the exit-IP geolocation (through the user's proxy).
+ *  - Detect the exit-IP geolocation through Chrome's network path.
  *  - Pick a nearby residential street as the override coordinate.
  *  - Resolve the exit IP's timezone (already returned by the IP providers) and
  *    infer a matching locale (country code → language, timezone as tie-breaker).
@@ -20,6 +20,7 @@ const DEFAULT_SETTINGS = {
   tzEnabled: true,        // spoof Date/Intl timezone to match exit IP
   langEnabled: true,      // spoof navigator.language / Intl locale + Accept-Language header
   fontEnabled: true,      // mask Chinese regional fonts for non-Chinese exit profiles
+  exitIpFamily: 'auto',   // auto, ipv4, or ipv6; forced modes never cross-fallback
 };
 
 const ALARM = 'refresh';
@@ -32,6 +33,7 @@ async function getSettings() {
 
 async function saveSettings(patch) {
   const next = { ...(await getSettings()), ...patch };
+  next.exitIpFamily = IPLoc.normalizeIPFamily(next.exitIpFamily);
   await chrome.storage.local.set({ settings: next });
   return next;
 }
@@ -74,7 +76,7 @@ async function refresh() {
   await patchState({ status: 'refreshing', lastError: null });
   const s = await getSettings();
   try {
-    const ip = await IPLoc.getIPLocation(s.ipToken);
+    const ip = await IPLoc.getIPLocation(s.ipToken, s.exitIpFamily);
     if (!ip || ip.lat == null) throw new Error('All IP geolocation providers failed.');
 
     const pick = await GeoUtil.chooseResidential(ip.lat, ip.lon, {
@@ -107,6 +109,13 @@ async function refresh() {
       ip: ip.ip, ipCity: ip.city, ipRegion: ip.region,
       ipCountry: ip.country, ipCountryCode: ip.countryCode,
       ipLat: ip.lat, ipLon: ip.lon, isp: ip.isp, provider: ip.provider,
+      ipFamily: ip.family || IPLoc.ipFamily(ip.ip),
+      requestedIpFamily: ip.requestedFamily,
+      ipFamilyObservations: (ip.observations || []).map((entry) => ({
+        family: entry.family,
+        ip: entry.ip,
+        provider: entry.provider,
+      })),
       ipTimezone: timezone,
       ipLocale: loc ? loc.language : null,
       overrideLat: pick.lat, overrideLon: pick.lon,
@@ -159,6 +168,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       await refresh();
     } else if (msg && msg.type === 'SET_SETTINGS') {
       const next = await saveSettings(msg.patch || {});
+      if (msg.patch && Object.prototype.hasOwnProperty.call(msg.patch, 'exitIpFamily')) {
+        await refresh();
+        const { state, override, settings } = await chrome.storage.local.get(['state', 'override', 'settings']);
+        sendResponse({ state, override, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } });
+        return;
+      }
       const { override } = await chrome.storage.local.get('override');
       if (override) {
         override.enabled = next.enabled;
