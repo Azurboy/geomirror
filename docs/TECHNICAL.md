@@ -13,7 +13,7 @@ The extension currently spoofs:
 - `navigator.language`
 - `navigator.languages`
 - default `Intl.NumberFormat`, `Intl.Collator`, and `Intl.DateTimeFormat` locale
-- outgoing `Accept-Language` header via Chrome `declarativeNetRequest`
+- outgoing `Accept-Language` header via `declarativeNetRequest`
 - Chinese system/vendor font availability for non-Chinese exit profiles
 
 ## Runtime flow
@@ -22,18 +22,24 @@ The extension currently spoofs:
 2. `lib/providers.js` normalizes provider responses and preserves IANA timezone IDs when providers return them.
 3. `lib/geo.js` chooses a nearby residential-looking coordinate using Overpass/OpenStreetMap, with fallback logic when Overpass is unavailable.
 4. `lib/locale.js` infers a plausible locale bundle from country code and timezone.
-5. `background.js` stores the computed override and status in `chrome.storage.local`.
+5. `background.js` stores the computed override and status in extension-local storage.
 6. `content-bridge.js` runs in the isolated extension world, reads storage, and publishes the payload to `<html data-geomirror="...">`.
 7. `content-inject.js` runs in the page MAIN world at `document_start`, installs a neutral synchronous bootstrap, reads the bridge payload, and patches browser APIs before normal page scripts run.
 8. `background.js` installs a dynamic DNR rule to set the outgoing `Accept-Language` request header when language spoofing is enabled.
 
+## Browser packaging
+
+- Chrome loads the repository root with `manifest.json`; its service worker loads the helper libraries with `importScripts()`.
+- Firefox 128+ is built with `node tools/build-firefox.js` and loaded from `dist/firefox/manifest.json`. Its background page lists the helper libraries before `background.js`, because background pages do not provide `importScripts()`.
+- The Firefox manifest includes an enabled empty static DNR ruleset so its dynamic `Accept-Language` rule remains reliable across browser restarts on affected Firefox releases.
+
 ## Why there are two content scripts
 
-Chrome extension isolated-world scripts can access `chrome.storage`, but page scripts cannot see their JavaScript objects. MAIN-world scripts can patch page-visible browser APIs, but cannot use extension APIs.
+Isolated-world scripts can access extension storage, but page scripts cannot see their JavaScript objects. MAIN-world scripts can patch page-visible browser APIs, but cannot use extension APIs.
 
 The bridge solves this split:
 
-- `content-bridge.js`: isolated world, has `chrome.storage`, writes JSON into a DOM attribute.
+- `content-bridge.js`: isolated world, has extension storage, writes JSON into a DOM attribute.
 - `content-inject.js`: MAIN world, reads that DOM attribute, patches page-visible APIs.
 
 ## Timezone implementation
@@ -48,7 +54,7 @@ This is DST-aware. The patched `Date.prototype.getTimezoneOffset` passes `this`,
 
 ### First-read protection
 
-MAIN-world scripts cannot synchronously read `chrome.storage.local`. Without a
+MAIN-world scripts cannot synchronously read extension-local storage. Without a
 bootstrap, an inline page script can read the real host timezone before the
 isolated-world bridge publishes the exit profile. GeoMirror therefore installs
 the timezone and locale wrappers immediately with a neutral `Etc/UTC` /
@@ -93,7 +99,7 @@ automatically stays inactive for `zh-*` locales and Chinese-region timezones.
 - Provider timezone quality depends on the IP geolocation provider.
 - Some pages can use high-entropy fingerprinting surfaces not covered here.
 - Extensions cannot modify every possible low-level browser/network signal.
-- A Chrome extension cannot change the timezone seen by native programs such
+- The extension cannot change the timezone seen by native programs such
   as Claude Code; it changes web-page JavaScript surfaces only.
 
 ## Testing
@@ -111,15 +117,15 @@ node --check lib/locale.js
 node --check lib/timezone.js
 node --check lib/font-mask.js
 node --check popup.js
+node tools/build-firefox.js
 ```
 
 Manual browser verification:
 
-1. Open `chrome://extensions`.
-2. Enable Developer mode.
-3. Load this directory as an unpacked extension.
-4. Trigger refresh in the popup.
-5. On a test page, verify:
+1. Chrome: open `chrome://extensions`, enable Developer mode, and load this directory as an unpacked extension.
+2. Firefox 128+: run `node tools/build-firefox.js`, then open `about:debugging#/runtime/this-firefox` and load `dist/firefox/manifest.json` as a temporary add-on.
+3. Trigger refresh in the popup.
+4. On a test page, verify:
    - `navigator.geolocation.getCurrentPosition(...)`
    - `navigator.language`
    - `navigator.languages`

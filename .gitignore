@@ -6,6 +6,7 @@ node_modules/
 *.log
 
 # Build artifacts (icons are generated, but committed for store convenience)
+dist/
 # Uncomment to ignore generated icons:
 # icons/*.png
 

@@ -1,7 +1,7 @@
-/* GeoMirror — background service worker.
+/* GeoMirror — extension background.
  *
  * Responsibilities:
- *  - Detect the exit-IP geolocation through Chrome's network path.
+ *  - Detect the exit-IP geolocation through the browser's network path.
  *  - Pick a nearby residential street as the override coordinate.
  *  - Resolve the exit IP's timezone (already returned by the IP providers) and
  *    infer a matching locale (country code → language, timezone as tie-breaker).
@@ -10,7 +10,14 @@
  *    *outgoing* HTTP header matches the spoofed language, not just navigator.
  *  - Refresh on install / startup and on demand (one-tap re-detect).
  */
-importScripts('lib/geo.js', 'lib/providers.js', 'lib/locale.js');
+// Chrome loads this as a service worker; Firefox loads the helpers first in a
+// background page because Window contexts do not provide importScripts().
+if (typeof importScripts === 'function') {
+  importScripts('lib/geo.js', 'lib/providers.js', 'lib/locale.js');
+}
+
+const ext = globalThis.browser || globalThis.chrome;
+const usesPromiseMessages = typeof globalThis.browser !== 'undefined';
 
 const DEFAULT_SETTINGS = {
   enabled: true,
@@ -27,33 +34,33 @@ const ALARM = 'refresh';
 const AL_RULE_ID = 9001; // dynamic declarativeNetRequest rule id for Accept-Language
 
 async function getSettings() {
-  const { settings } = await chrome.storage.local.get('settings');
+  const { settings } = await ext.storage.local.get('settings');
   return { ...DEFAULT_SETTINGS, ...(settings || {}) };
 }
 
 async function saveSettings(patch) {
   const next = { ...(await getSettings()), ...patch };
   next.exitIpFamily = IPLoc.normalizeIPFamily(next.exitIpFamily);
-  await chrome.storage.local.set({ settings: next });
+  await ext.storage.local.set({ settings: next });
   return next;
 }
 
 async function patchState(patch) {
-  const { state } = await chrome.storage.local.get('state');
-  await chrome.storage.local.set({ state: { ...(state || {}), ...patch } });
+  const { state } = await ext.storage.local.get('state');
+  await ext.storage.local.set({ state: { ...(state || {}), ...patch } });
 }
 
 /** Push / clear the dynamic Accept-Language rule. No-op if DNR is unavailable. */
 async function syncHeaderRule(settings, override) {
-  if (!chrome.declarativeNetRequest) return;
+  if (!ext.declarativeNetRequest) return;
   try {
-    await chrome.declarativeNetRequest.updateDynamicRules({
+    await ext.declarativeNetRequest.updateDynamicRules({
       removeRuleIds: [AL_RULE_ID],
     });
     if (!(settings && settings.enabled && settings.langEnabled)) return;
     let al = override && override.acceptLanguage;
     if (!al) return; // nothing to enforce yet
-    await chrome.declarativeNetRequest.updateDynamicRules({
+    await ext.declarativeNetRequest.updateDynamicRules({
       addRules: [{
         id: AL_RULE_ID,
         priority: 1,
@@ -123,7 +130,7 @@ async function refresh() {
       overrideAddress: addr ? addr.text : '',
       lastUpdated: now, lastError: null,
     };
-    await chrome.storage.local.set({ override, state });
+    await ext.storage.local.set({ override, state });
     await syncHeaderRule(s, override);
   } catch (e) {
     await patchState({
@@ -136,20 +143,20 @@ async function refresh() {
 
 async function ensureAlarm() {
   const s = await getSettings();
-  await chrome.alarms.clear(ALARM);
-  chrome.alarms.create(ALARM, { periodInMinutes: Math.max(1, s.refreshMinutes) });
+  await ext.alarms.clear(ALARM);
+  ext.alarms.create(ALARM, { periodInMinutes: Math.max(1, s.refreshMinutes) });
 }
 
-chrome.runtime.onInstalled.addListener(async () => {
-  const { settings } = await chrome.storage.local.get('settings');
-  if (!settings) await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
+ext.runtime.onInstalled.addListener(async () => {
+  const { settings } = await ext.storage.local.get('settings');
+  if (!settings) await ext.storage.local.set({ settings: DEFAULT_SETTINGS });
   await ensureAlarm();
   await refresh();
 });
 
-chrome.runtime.onStartup.addListener(async () => {
+ext.runtime.onStartup.addListener(async () => {
   await ensureAlarm();
-  const { state, override, settings } = await chrome.storage.local.get(['state', 'override', 'settings']);
+  const { state, override, settings } = await ext.storage.local.get(['state', 'override', 'settings']);
   // Re-assert the header rule on startup (dynamic rules don't persist a value
   // we control across browser restarts in all cases).
   await syncHeaderRule({ ...DEFAULT_SETTINGS, ...(settings || {}) }, override);
@@ -158,38 +165,47 @@ chrome.runtime.onStartup.addListener(async () => {
   if (!state || age > s.refreshMinutes * 60000) await refresh();
 });
 
-chrome.alarms.onAlarm.addListener((a) => {
+ext.alarms.onAlarm.addListener((a) => {
   if (a.name === ALARM) refresh();
 });
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  (async () => {
-    if (msg && msg.type === 'REFRESH') {
+async function snapshot() {
+  const { state, override, settings } = await ext.storage.local.get(['state', 'override', 'settings']);
+  return { state, override, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } };
+}
+
+async function handleMessage(msg) {
+  if (msg && msg.type === 'REFRESH') {
+    await refresh();
+  } else if (msg && msg.type === 'SET_SETTINGS') {
+    const next = await saveSettings(msg.patch || {});
+    if (msg.patch && Object.prototype.hasOwnProperty.call(msg.patch, 'exitIpFamily')) {
       await refresh();
-    } else if (msg && msg.type === 'SET_SETTINGS') {
-      const next = await saveSettings(msg.patch || {});
-      if (msg.patch && Object.prototype.hasOwnProperty.call(msg.patch, 'exitIpFamily')) {
-        await refresh();
-        const { state, override, settings } = await chrome.storage.local.get(['state', 'override', 'settings']);
-        sendResponse({ state, override, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } });
-        return;
-      }
-      const { override } = await chrome.storage.local.get('override');
-      if (override) {
-        override.enabled = next.enabled;
-        override.acc = next.accuracyM;
-        override.tzEnabled = next.tzEnabled;
-        override.langEnabled = next.langEnabled;
-        override.fontEnabled = next.fontEnabled;
-        await chrome.storage.local.set({ override });
-      }
-      // Toggling language spoofing changes whether the header rule is active.
-      await syncHeaderRule(next, override);
-      if (msg.patch && 'refreshMinutes' in msg.patch) await ensureAlarm();
+      return snapshot();
     }
-    // Return a fresh snapshot for any message (covers GET_STATE too).
-    const { state, override, settings } = await chrome.storage.local.get(['state', 'override', 'settings']);
-    sendResponse({ state, override, settings: { ...DEFAULT_SETTINGS, ...(settings || {}) } });
-  })();
-  return true; // keep channel open for async sendResponse
-});
+    const { override } = await ext.storage.local.get('override');
+    if (override) {
+      override.enabled = next.enabled;
+      override.acc = next.accuracyM;
+      override.tzEnabled = next.tzEnabled;
+      override.langEnabled = next.langEnabled;
+      override.fontEnabled = next.fontEnabled;
+      await ext.storage.local.set({ override });
+    }
+    // Toggling language spoofing changes whether the header rule is active.
+    await syncHeaderRule(next, override);
+    if (msg.patch && 'refreshMinutes' in msg.patch) await ensureAlarm();
+  }
+  return snapshot(); // Covers GET_STATE and every mutating message.
+}
+
+if (usesPromiseMessages) {
+  ext.runtime.onMessage.addListener(handleMessage);
+} else {
+  ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    handleMessage(msg).then(sendResponse, (error) => {
+      sendResponse({ error: String((error && error.message) || error) });
+    });
+    return true; // Keep Chrome's callback channel open for async responses.
+  });
+}

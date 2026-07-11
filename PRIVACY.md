@@ -13,10 +13,10 @@ location.
 ## What the extension does
 
 1. On startup, on a schedule, and when you click *Refresh*, the background
-   service worker asks a geolocation service for the location of your current
-   **outbound IP**. Because the request travels through Chrome's normal network
-   stack, it sees the same IP that websites see (i.e. through your proxy/VPN if
-   you use one).
+   context asks a geolocation service for the location of your current
+   **outbound IP**. The request follows the browser's network path and normally
+   uses the proxy/VPN exit; dual-stack split routing can produce different IPv4
+   and IPv6 observations.
 2. It then queries the OpenStreetMap Overpass API for residential roads near
    that location and picks a point on one of them as the override coordinate.
 3. It optionally asks BigDataCloud for a human-readable address of that point,
@@ -33,12 +33,14 @@ location.
 | `ipwho.is` | Fallback IP geolocation | GET only |
 | `ipapi.co` | Fallback IP geolocation | GET only |
 | `ipinfo.io` | Fallback IP geolocation; optional token if you provide one | GET; your token if entered |
+| `api.ipify.org` | IPv4-only exit probe | GET only |
+| `api6.ipify.org` | IPv6-only exit probe | GET only |
 | `overpass-api.de`, `overpass.kumi.systems`, `maps.mail.ru/osm/tools/overpass` | Find nearby residential roads (OpenStreetMap) | The exit-IP latitude/longitude |
 | `api.bigdatacloud.net` | Reverse-geocode the chosen point for display | The chosen override latitude/longitude |
 
 These are the **only** outbound connections the extension ever makes. They are
-declared in `manifest.json` under `host_permissions`, so you can verify them
-yourself and Chrome will warn you before granting them.
+declared in the browser-specific manifest under `host_permissions`, so you can
+verify them before granting the extension access.
 
 GeoMirror is therefore **not a zero-network extension**. Automatic public-exit
 matching requires querying an IP information source. The privacy guarantee is
@@ -47,9 +49,8 @@ that the network boundary is explicit and auditable—not that no request exists
 ## What is stored, and where
 
 - The detected IP profile, the chosen override coordinate, and your settings are stored
-  **locally** in Chrome's extension storage (`chrome.storage.local`). They never
-  leave your machine.
-- Nothing is written to disk outside Chrome's own storage.
+  **locally** in the browser's extension storage. They never leave your machine.
+- Nothing is written to disk outside the browser's own extension storage.
 
 ## What the extension does NOT do
 
@@ -65,7 +66,7 @@ that the network boundary is explicit and auditable—not that no request exists
 This extension requests the permission "read and change all your data on all
 websites". That permission is **required** because it must run a content script
 on every site to override the geolocation API — there is no narrower way to do
-this in Chrome. It is also the kind of permission a malicious extension could
+this in Chrome or Firefox. It is also the kind of permission a malicious extension could
 abuse, so you are right to scrutinize it. The source code is short and fully
 auditable; `content-inject.js` only patches the browser APIs documented in the
 repository, and the content scripts never read page content.

@@ -2,7 +2,10 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const { execFileSync } = require('child_process');
 const path = require('path');
+const vm = require('vm');
 
 const TZ = require(path.join(__dirname, '..', 'lib', 'timezone.js'));
 const Locale = require(path.join(__dirname, '..', 'lib', 'locale.js'));
@@ -176,6 +179,55 @@ test('manifest includes helpers before MAIN-world injector', () => {
   assert(manifest.permissions.includes('declarativeNetRequest'), 'DNR permission is required for Accept-Language');
   assert(manifest.host_permissions.includes('https://api.ipify.org/*'), 'IPv4 probe host permission is required');
   assert(manifest.host_permissions.includes('https://api6.ipify.org/*'), 'IPv6 probe host permission is required');
+});
+
+test('Firefox package uses a background page and includes all runtime files', () => {
+  const firefoxManifest = require(path.join(__dirname, '..', 'manifest.firefox.json'));
+  eq(firefoxManifest.background.scripts, ['lib/geo.js', 'lib/providers.js', 'lib/locale.js', 'background.js']);
+  assert(!firefoxManifest.background.service_worker, 'Firefox must not declare a service worker');
+  eq(firefoxManifest.browser_specific_settings.gecko.strict_min_version, '128.0');
+  eq(firefoxManifest.declarative_net_request.rule_resources, [{
+    id: 'bootstrap', enabled: true, path: 'rules/empty.json',
+  }]);
+  eq(firefoxManifest.content_scripts.map((script) => script.world), ['MAIN', 'ISOLATED']);
+
+  const output = path.join(__dirname, '..', 'dist', 'test-firefox');
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'build-firefox.js'), output], {
+      stdio: 'pipe',
+    });
+    const builtManifest = require(path.join(output, 'manifest.json'));
+    eq(builtManifest.background.scripts, ['lib/geo.js', 'lib/providers.js', 'lib/locale.js', 'background.js']);
+    for (const file of ['background.js', 'content-bridge.js', 'content-inject.js', 'popup.html', 'rules/empty.json']) {
+      assert(fs.existsSync(path.join(output, file)), `Firefox package is missing ${file}`);
+    }
+  } finally {
+    fs.rmSync(output, { recursive: true, force: true });
+  }
+});
+
+test('Firefox background starts without importScripts and uses Promise messages', () => {
+  const listeners = {};
+  const event = (name) => ({ addListener: (listener) => { listeners[name] = listener; } });
+  const local = {
+    get: async () => ({}),
+    set: async () => undefined,
+  };
+  const browser = {
+    storage: { local, onChanged: event('storageChanged') },
+    alarms: { clear: async () => undefined, create: () => undefined, onAlarm: event('alarm') },
+    runtime: {
+      onInstalled: event('installed'),
+      onStartup: event('startup'),
+      onMessage: event('message'),
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8'), { browser }, {
+    filename: 'background.js',
+  });
+  assert.strictEqual(typeof listeners.message, 'function');
+  const response = listeners.message({ type: 'GET_STATE' });
+  assert(response && typeof response.then === 'function', 'Firefox listener must return a Promise');
 });
 
 if (process.exitCode) {

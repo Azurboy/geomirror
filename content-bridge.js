@@ -1,9 +1,9 @@
 /* GeoMirror — isolated-world bridge.
  *
- * Runs in the isolated world (has chrome.* access) at document_start. It reads
+ * Runs in the isolated world (has extension API access) at document_start. It reads
  * the chosen override from storage and publishes it onto <html data-geomirror>,
  * where the MAIN-world injector can read it. MAIN-world scripts cannot access
- * chrome.storage, so this bridge is the only way to pass the coordinate across.
+ * extension storage, so this bridge is the only way to pass the coordinate across.
  *
  * It now also publishes timezone + locale fields so the injector can spoof the
  * Date timezone offset and navigator.language / Intl locale, not just coords.
@@ -12,11 +12,13 @@
  * enable/disable toggles live.
  */
 (function () {
+  const ext = globalThis.browser || globalThis.chrome;
   const root = document.documentElement;
   if (!root) return;
 
-  function publish() {
-    chrome.storage.local.get(['override', 'settings'], (data) => {
+  async function publish() {
+    try {
+      const data = await ext.storage.local.get(['override', 'settings']);
       const s = data.settings || {};
       const o = data.override;
       const enabled = s.enabled !== false;
@@ -34,11 +36,11 @@
         languages: o ? o.languages : null,
       };
       root.setAttribute('data-geomirror', JSON.stringify(payload));
-    });
+    } catch (_) { /* storage can be transiently unavailable during startup */ }
   }
 
   publish();
-  chrome.storage.onChanged.addListener((changes, area) => {
+  ext.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.override || changes.settings)) publish();
   });
 })();

@@ -1,4 +1,6 @@
 /* GeoMirror — popup UI logic. */
+const ext = globalThis.browser || globalThis.chrome;
+const usesPromiseMessages = typeof globalThis.browser !== 'undefined';
 const $ = (id) => document.getElementById(id);
 let busy = false;
 
@@ -69,7 +71,8 @@ function render({ state, override, settings }) {
 }
 
 function send(msg) {
-  return new Promise((res) => chrome.runtime.sendMessage(msg, res));
+  if (usesPromiseMessages) return ext.runtime.sendMessage(msg);
+  return new Promise((res) => ext.runtime.sendMessage(msg, res));
 }
 
 async function load() {
@@ -107,7 +110,7 @@ $('refresh').addEventListener('click', async () => {
   await load();
 });
 
-chrome.storage.onChanged.addListener((changes, area) => {
+ext.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.state || changes.override || changes.settings)) load();
 });
 

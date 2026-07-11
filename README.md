@@ -1,13 +1,13 @@
 # GeoMirror
 
-> Make Chrome's regional profile match your visible IP: geolocation, timezone, language, `Accept-Language`, and regional font signals.
+> Make your browser's regional profile match your visible IP: geolocation, timezone, language, `Accept-Language`, and regional font signals.
 
-GeoMirror is a Chrome Manifest V3 extension for people who use proxies, VPNs, remote desktops, or regional network exits and want the browser-visible environment to be internally consistent.
+GeoMirror is a Manifest V3 extension for Chrome and Firefox 128+ for people who use proxies, VPNs, remote desktops, or regional network exits and want the browser-visible environment to be internally consistent.
 
 [中文说明](./README.zh-CN.md) · [Privacy policy](./PRIVACY.md) · [Technical notes](./docs/TECHNICAL.md)
 
 > [!IMPORTANT]
-> GeoMirror currently changes **browser-side signals exposed to ordinary pages in Chrome**. It does not change macOS / Windows settings, the Claude Code process, terminal traffic, `ANTHROPIC_BASE_URL`, DNS, TLS, or your proxy route. Claude Code / CLI network-environment support is still on the roadmap.
+> GeoMirror currently changes **browser-side signals exposed to ordinary Chrome and Firefox pages**. It does not change macOS / Windows settings, the Claude Code process, terminal traffic, `ANTHROPIC_BASE_URL`, DNS, TLS, or your proxy route. Claude Code / CLI network-environment support is still on the roadmap.
 
 ---
 
@@ -45,7 +45,7 @@ This is one result for a specific machine, Chrome version, exit IP, and detector
 
 ## What GeoMirror does
 
-GeoMirror detects your visible **exit IP**, derives a plausible browser profile from that IP, and applies it locally inside Chrome:
+GeoMirror detects your visible **exit IP**, derives a plausible browser profile from that IP, and applies it locally inside the browser:
 
 | Surface | What GeoMirror changes |
 | --- | --- |
@@ -55,7 +55,7 @@ GeoMirror detects your visible **exit IP**, derives a plausible browser profile 
 | Intl timezone | Spoofs default `Intl.DateTimeFormat` timezone and `resolvedOptions().timeZone`. |
 | Browser language | Spoofs `navigator.language` and `navigator.languages`. |
 | Intl locale | Spoofs default locale for `Intl.DateTimeFormat`, `Intl.NumberFormat`, and `Intl.Collator`. |
-| Request language | Sets outgoing `Accept-Language` via Chrome `declarativeNetRequest`. |
+| Request language | Sets outgoing `Accept-Language` via `declarativeNetRequest`. |
 | Regional fonts | Masks common Chinese system/vendor font probes when the exit profile is non-Chinese. |
 
 The goal is simple: if your IP looks like Tokyo, the browser should not still look like Shanghai, Los Angeles, or Berlin.
@@ -69,11 +69,11 @@ GeoMirror is local-first and auditable:
 - No analytics.
 - No page-content reading.
 - No remote configuration.
-- Computed overrides and settings are stored in `chrome.storage.local`.
+- Computed overrides and settings are stored in extension-local storage.
 
 ### Network boundary: no project backend, but not zero-network
 
-To match your current exit IP automatically, GeoMirror must call explicitly listed public IP/geolocation/map APIs through Chrome’s network stack. These requests are limited to:
+To match your current exit IP automatically, GeoMirror must call explicitly listed public IP/geolocation/map APIs through the browser's network stack. These requests are limited to:
 
 - detecting the exit IP location,
 - finding nearby residential roads,
@@ -87,22 +87,22 @@ It does not send page text, browsing history, cookies, credentials, form data, o
 
 | Approach | Strengths | Costs / risks | Best fit |
 | --- | --- | --- | --- |
-| GeoMirror | Uses your existing Chrome; automatically updates location, timezone, language, and font policy from the current exit IP; open-source and lightweight | Covers a focused set of Chrome page-level regional signals, not the complete fingerprint surface | One everyday browser, VPN/proxy switching, reducing obvious regional contradictions |
+| GeoMirror | Uses your existing Chrome or Firefox; automatically updates location, timezone, language, and font policy from the current exit IP; open-source and lightweight | Covers a focused set of page-level regional signals, not the complete fingerprint surface | One everyday browser, VPN/proxy switching, reducing obvious regional contradictions |
 | Anti-detect browsers (Multilogin, GoLogin, AdsPower, etc.) | Isolated profiles/cookies, proxy binding, broader control over Canvas, WebGL, WebRTC, hardware parameters, and automation | Separate browser/core and profile management, often paid; unusual cores, extensions, automation behavior, or internally inconsistent settings also become part of the observable surface | Multi-account isolation, teams, automation, and full profile management |
 | Single-purpose timezone/language extensions | Small and simple | Usually manual; easy to forget after changing exits, and does not coordinate geolocation, fonts, locale, and request headers | Fixed regions and one-signal changes |
 | OS settings / launch flags | Can affect Chrome and some local programs | Global side effects and higher switching cost; language, fonts, location, and the network exit still need separate handling | Fixed work environments or local CLI coverage |
 
-Mature anti-detect browsers also match timezone/geolocation to a proxy IP and cover many more surfaces; see the official [Multilogin fingerprint settings](https://multilogin.com/help/en_US/profile-settings-fingerprint-section) and [GoLogin profile parameters](https://gologin.com/docs/profile-parameters). GeoMirror's distinction is not broader coverage. It avoids creating a separate browser identity and instead repairs the most obvious regional contradictions inside your existing Chrome.
+Mature anti-detect browsers also match timezone/geolocation to a proxy IP and cover many more surfaces; see the official [Multilogin fingerprint settings](https://multilogin.com/help/en_US/profile-settings-fingerprint-section) and [GoLogin profile parameters](https://gologin.com/docs/profile-parameters). GeoMirror's distinction is not broader coverage. It avoids creating a separate browser identity and instead repairs the most obvious regional contradictions in your existing browser.
 
 “An anti-detect browser is itself a fingerprint” needs nuance: using one does not make detection inevitable, but any rare browser core, unusual API behavior, unstable parameters, or internal mismatch can increase distinguishability. A stable, coherent profile matters more than changing the maximum number of values.
 
 ## How it works
 
 ```
-   proxy / VPN / remote exit          Chrome + GeoMirror
+   proxy / VPN / remote exit      Chrome / Firefox + GeoMirror
               │                              │
               ▼                              ▼
-        visible exit IP ───────► background service worker
+        visible exit IP ───────► extension background
                                       │
                  ┌────────────────────┼────────────────────┐
                  ▼                    ▼                    ▼
@@ -111,7 +111,7 @@ Mature anti-detect browsers also match timezone/geolocation to a proxy IP and co
                  │                    │                    │
                  └──────────────► computed override ◄──────┘
                                       │
-                         stored in chrome.storage.local
+                         stored in extension-local storage
                                       │
                     ┌─────────────────┴─────────────────┐
                     ▼                                   ▼
@@ -128,12 +128,12 @@ Technical sequence:
 3. `lib/geo.js` chooses a nearby residential-looking coordinate using OpenStreetMap / Overpass.
 4. `lib/locale.js` infers a plausible locale bundle from country code + timezone.
 5. `background.js` stores the override locally and installs a dynamic `Accept-Language` header rule.
-6. `content-bridge.js` runs in Chrome’s isolated extension world, reads local storage, and publishes the payload into a DOM attribute.
+6. `content-bridge.js` runs in the browser's isolated extension world, reads local storage, and publishes the payload into a DOM attribute.
 7. `content-inject.js` runs in the page’s MAIN world at `document_start` and patches the browser APIs before page scripts run.
 
 ## Install
 
-### Option A — load unpacked
+### Chrome — load unpacked
 
 1. Download or clone this repository.
 2. Open `chrome://extensions`.
@@ -142,7 +142,16 @@ Technical sequence:
 5. Select the `geomirror` folder.
 6. Pin GeoMirror and click **Refresh** in the popup.
 
-### Option B — Chrome Web Store
+### Firefox 128+
+
+1. Run `node tools/build-firefox.js` from the repository root.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on** and select `dist/firefox/manifest.json`.
+4. Open GeoMirror and click **Refresh**.
+
+Temporary add-ons are removed when Firefox restarts. A permanently installed Firefox build needs Mozilla signing and an `.xpi` package; the generated `dist/firefox` directory is the source for that package.
+
+### Chrome Web Store
 
 A store listing is planned. Until then, use the unpacked extension.
 
@@ -193,17 +202,17 @@ Useful public checks:
 You can give the following prompt to your coding agent to audit or build a local version. It includes the provider-timezone, first-read race, and font-probe details that are easy to miss:
 
 ```text
-Build an auditable Chrome Manifest V3 extension that aligns region signals visible to ordinary web pages with the current public exit IP.
+Build an auditable Chrome and Firefox Manifest V3 extension that aligns region signals visible to ordinary web pages with the current public exit IP.
 
 Requirements:
-1. State the scope precisely: ordinary Chrome pages only. Do not claim to modify the OS, Claude Code, terminal networking, DNS, TLS, proxies, or server-side risk controls.
-2. Detect the current public exit IP through Chrome's network stack with multiple IP-geolocation fallbacks. Prefer a result with a valid IANA timezone; if the first provider only has coordinates, continue instead of treating timezone:null as complete.
+1. State the scope precisely: ordinary Chrome and Firefox pages only. Do not claim to modify the OS, Claude Code, terminal networking, DNS, TLS, proxies, or server-side risk controls.
+2. Detect the current public exit IP through the browser's network stack with multiple IP-geolocation fallbacks. Prefer a result with a valid IANA timezone; if the first provider only has coordinates, continue instead of treating timezone:null as complete.
 3. Preserve country code, city/region/country, coordinates, ISP, and IANA timezone. Infer navigator.language, navigator.languages, default Intl locale, and Accept-Language from country + timezone.
 4. Prefer a nearby OpenStreetMap Overpass highway=residential point over the raw IP centroid, with a boundary-safe jitter fallback.
 5. Use two content scripts:
-   - an isolated-world bridge that can read chrome.storage and publish a JSON payload to the DOM;
+   - an isolated-world bridge that can read extension storage and publish a JSON payload to the DOM;
    - a MAIN-world injector at document_start that patches page-visible APIs.
-6. MAIN world cannot synchronously read chrome.storage. Install a neutral first-read guard while waiting for the bridge so inline scripts cannot read the host's Asia/Shanghai / UTC+8 first; replace it immediately when the exit profile arrives.
+6. MAIN world cannot synchronously read extension storage. Install a neutral first-read guard while waiting for the bridge so inline scripts cannot read the host's Asia/Shanghai / UTC+8 first; replace it immediately when the exit profile arrives.
 7. Patch:
    - navigator.geolocation.getCurrentPosition / watchPosition / clearWatch
    - navigator.permissions.query for geolocation
@@ -212,11 +221,11 @@ Requirements:
    - navigator.language and navigator.languages
    - Intl.DateTimeFormat / Intl.NumberFormat / Intl.Collator default locale
    - common Chinese system/vendor font probes through CanvasRenderingContext2D, OffscreenCanvas, FontFaceSet.check, and JS-assigned inline CSS; enable only for non-Chinese exit profiles
-8. Set outgoing Accept-Language through chrome.declarativeNetRequest and expose independent location/timezone/language/font toggles.
-9. Store settings and overrides only in chrome.storage.local. Never read page text, cookies, credentials, forms, or browsing history. Add no accounts, telemetry, analytics, remote config, or project backend.
+8. Set outgoing Accept-Language through declarativeNetRequest and expose independent location/timezone/language/font toggles.
+9. Store settings and overrides only in extension-local storage. Never read page text, cookies, credentials, forms, or browsing history. Add no accounts, telemetry, analytics, remote config, or project backend.
 10. Do not claim zero network access. List every host_permission, public provider purpose, sent field, and fallback order.
 11. Test DST, Invalid Date, locale inference, provider timezone enrichment, timezone:null regression, font lists/rewriting, injection order, and synchronous first-read behavior.
-12. Document uncovered surfaces separately: Web Workers, special iframes, Chrome privileged pages, and Claude Code / CLI.
+12. Document uncovered surfaces separately: Web Workers, special iframes, browser privileged pages, and Claude Code / CLI.
 ```
 
 ## Limitations
@@ -225,7 +234,7 @@ Requirements:
 - IP geolocation is approximate.
 - Dual-stack networks can route different destinations through different IPv4/IPv6 exits. Auto mode cannot prove which family represents every destination; when both exits exist, select the family used by the target site in the popup.
 - Locale inference is heuristic because IP providers do not know the real user language.
-- Chrome extensions cannot inject into `chrome://`, the Chrome Web Store, or other privileged pages.
+- Extensions cannot inject into privileged browser pages, such as `chrome://` or `about:` pages and browser add-on stores.
 - The current implementation cannot change the system timezone or network environment seen by Claude Code or other native processes. CLI support remains on the roadmap.
 - Web Workers, SharedWorkers, Service Workers, and special `about:blank` / `srcdoc` frames may still expose the host environment.
 - Some platforms may use additional risk signals outside browser JavaScript and headers.
@@ -237,6 +246,7 @@ Project layout:
 ```
 geomirror/
 ├── manifest.json
+├── manifest.firefox.json
 ├── background.js
 ├── content-bridge.js
 ├── content-inject.js
@@ -254,6 +264,10 @@ geomirror/
 ├── test/
 │   ├── inject-smoke.js
 │   └── run-tests.js
+├── rules/
+│   └── empty.json
+├── tools/
+│   └── build-firefox.js
 └── icons/
 ```
 
@@ -270,9 +284,10 @@ node --check lib/locale.js
 node --check lib/timezone.js
 node --check lib/font-mask.js
 node --check popup.js
+node tools/build-firefox.js
 ```
 
-After changing files, reload the extension in `chrome://extensions`.
+After changing files, reload Chrome in `chrome://extensions`, or rebuild and reload the temporary Firefox add-on from `dist/firefox/manifest.json`.
 
 ## Contributing
 

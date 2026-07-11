@@ -33,7 +33,7 @@
   const realLanguage = navigator.language;
   const realLanguages = Array.from(navigator.languages || [realLanguage]);
 
-  // chrome.storage is not synchronously available in MAIN world. Install the
+  // Extension storage is not synchronously available in MAIN world. Install the
   // wrappers against a neutral profile immediately so an inline page script
   // cannot win the bridge race and read the host's Asia/Shanghai timezone.
   // The real exit-IP profile replaces this as soon as the bridge publishes it.
