@@ -1,6 +1,7 @@
 /* GeoMirror — popup UI logic. */
 const $ = (id) => document.getElementById(id);
-let busy = false;
+let refreshClickLocked = false;
+let staleWatchTimer = null;
 
 function fmtTime(ts) {
   if (!ts) return 'never';
@@ -15,14 +16,25 @@ function sourceLabel(s) {
   })[s] || s || '';
 }
 
-function render({ state, override, settings }) {
+function render(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  const { state, override, settings } = snap;
   const st = state || {};
   const ok = st.status === 'ok';
+  const refreshing = st.status === 'refreshing';
   const dot = $('dot'), txt = $('statusText');
 
-  if (st.status === 'refreshing' || busy) {
+  if (staleWatchTimer) {
+    clearTimeout(staleWatchTimer);
+    staleWatchTimer = null;
+  }
+
+  if (refreshing) {
     dot.className = 'dot busy';
-    txt.textContent = 'Updating…';
+    txt.textContent = st.ip ? 'Refining street…' : 'Updating…';
+    // Safety watchdog: if the service worker was terminated mid-refresh while
+    // the popup is open, re-query to trigger stale-state recovery.
+    staleWatchTimer = setTimeout(() => { load(); }, 16000);
   } else if (ok) {
     dot.className = 'dot ok';
     txt.textContent = 'Active';
@@ -49,12 +61,13 @@ function render({ state, override, settings }) {
   $('lang').textContent = (override && override.locale) ? override.locale
     : (st.ipLocale ? st.ipLocale + ' (no override)' : '—');
 
-  $('updated').textContent = 'Updated ' + fmtTime(st.lastUpdated);
+  $('updated').textContent = fmtTime(st.lastUpdated);
 
   $('enabled').checked = settings ? settings.enabled !== false : true;
   $('tzEnabled').checked = settings ? settings.tzEnabled !== false : true;
   $('langEnabled').checked = settings ? settings.langEnabled !== false : true;
   $('fontEnabled').checked = settings ? settings.fontEnabled !== false : true;
+  $('webrtcEnabled').checked = settings ? settings.webrtcEnabled !== false : true;
   if (settings) {
     $('accuracyM').value = settings.accuracyM;
     $('refreshMinutes').value = settings.refreshMinutes;
@@ -62,21 +75,55 @@ function render({ state, override, settings }) {
   }
 }
 
-function send(msg) {
-  return new Promise((res) => chrome.runtime.sendMessage(msg, res));
+async function readStorageFallback() {
+  try {
+    const data = await chrome.storage.local.get(['state', 'override', 'settings']);
+    return {
+      state: data.state,
+      override: data.override,
+      settings: data.settings,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function send(msg, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError || !res) {
+          finish(null);
+        } else {
+          finish(res);
+        }
+      });
+    } catch (_) {
+      finish(null);
+    }
+  });
 }
 
 async function load() {
-  const snap = await send({ type: 'GET_STATE' });
-  render(snap);
+  const snap = (await send({ type: 'GET_STATE' })) || (await readStorageFallback());
+  if (snap) render(snap);
 }
 
 function bind(id, key, map) {
   $(id).addEventListener('change', async (e) => {
     let v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     if (map) v = map(v);
-    await send({ type: 'SET_SETTINGS', patch: { [key]: v } });
-    await load();
+    const snap = await send({ type: 'SET_SETTINGS', patch: { [key]: v } });
+    if (snap) render(snap);
+    else await load();
   });
 }
 
@@ -84,24 +131,34 @@ bind('enabled', 'enabled');
 bind('tzEnabled', 'tzEnabled');
 bind('langEnabled', 'langEnabled');
 bind('fontEnabled', 'fontEnabled');
+bind('webrtcEnabled', 'webrtcEnabled');
 bind('accuracyM', 'accuracyM', (v) => Math.max(5, Math.min(500, +v || 30)));
 bind('refreshMinutes', 'refreshMinutes', (v) => Math.max(30, Math.min(10080, +v || 360)));
 bind('ipToken', 'ipToken', (v) => (v || '').trim());
 
+// Clicking Refresh is always allowed (after a brief 500ms anti-bounce) so a
+// user who just switched proxy/IP can cancel any slow in-flight refresh and
+// immediately force a fresh detection.
 $('refresh').addEventListener('click', async () => {
-  if (busy) return;
-  busy = true;
+  if (refreshClickLocked) return;
+  refreshClickLocked = true;
   $('refresh').disabled = true;
   $('dot').className = 'dot busy';
   $('statusText').textContent = 'Updating…';
-  await send({ type: 'REFRESH' });
-  busy = false;
-  $('refresh').disabled = false;
-  await load();
+
+  const snap = await send({ type: 'REFRESH' });
+  if (snap) render(snap);
+
+  setTimeout(() => {
+    refreshClickLocked = false;
+    $('refresh').disabled = false;
+  }, 500);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.state || changes.override || changes.settings)) load();
+  if (area === 'local' && (changes.state || changes.override || changes.settings)) {
+    load();
+  }
 });
 
 load();
