@@ -4,7 +4,7 @@
   "version": "1.2.2",
   "description": "Mirror your visible IP into the browser: align geolocation, timezone and language, and mask regional font signals that contradict the exit profile.",
   "minimum_chrome_version": "111",
-  "permissions": ["storage", "alarms", "declarativeNetRequest"],
+  "permissions": ["storage", "alarms", "declarativeNetRequest", "privacy"],
   "host_permissions": [
     "https://reallyfreegeoip.org/*",
     "https://ipwho.is/*",
@@ -22,14 +22,18 @@
       "js": ["lib/timezone.js", "lib/font-mask.js", "content-inject.js"],
       "world": "MAIN",
       "run_at": "document_start",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     },
     {
       "matches": ["<all_urls>"],
       "js": ["content-bridge.js"],
       "world": "ISOLATED",
       "run_at": "document_start",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "action": {
